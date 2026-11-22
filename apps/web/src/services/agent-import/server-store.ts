@@ -8,7 +8,7 @@ const UUID = /^[0-9a-f-]{36}$/i;
 export const inboxDir = () => process.env.CUT_AGENT_INBOX || join(process.cwd(), ".agent-inbox");
 export const isUuid = (s: string) => UUID.test(s);
 
-export type Access = { org: string; via: "key" | "session" };
+export type Access = { org: string; via: "key" | "session" | "viewas" };
 export type StoredProject = { schema: string; project: any; media: any[]; engine?: unknown; owner?: string; revision?: number };
 
 export function validate(body: unknown): StoredProject | string {
@@ -46,6 +46,7 @@ async function write(p: StoredProject) {
 
 /** Create or replace (same owner only). Returns "forbidden" if the id belongs to another org. */
 export async function saveProject(p: StoredProject, a: Access): Promise<StoredProject | "forbidden"> {
+	if (a.via === "viewas") return "forbidden"; // alleen-lezen staff-weergave schrijft nooit
 	const prev = await readRaw(p.project.metadata.id);
 	if (prev && !canAccess(prev, a)) return "forbidden";
 	const saved = { ...p, owner: a.org, revision: (prev?.revision ?? 0) + 1 };

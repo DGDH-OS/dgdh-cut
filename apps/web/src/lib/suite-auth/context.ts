@@ -8,10 +8,12 @@ import {
 	CUT_APP_SLUG,
 	SUITE_ORG_COOKIE,
 	chooseActiveOrg,
+	viewAsCandidate,
 	type OrgChoice,
 	type SuiteUserOrg,
 } from "./org";
 import { ensureWorkspace } from "./workspace";
+import { resolveViewAs } from "./view-as";
 
 export type OrgContext = { userId: string; email: string | null; choice: OrgChoice };
 
@@ -66,6 +68,12 @@ export async function loadUserOrgs(client: SupabaseClient, userId: string): Prom
 
 export async function contextFor(client: SupabaseClient, userId: string, email: string | null, preferred: string | undefined): Promise<OrgContext> {
 	const orgs = await loadUserOrgs(client, userId);
+	// Bekijk als klant: cookie wijst naar een org waar deze gebruiker geen lid van is. Alleen suite.can_view_as beslist.
+	const candidate = viewAsCandidate(orgs, preferred);
+	if (candidate) {
+		const v = await resolveViewAs(client, userId, candidate);
+		if (v) return { userId, email, choice: v };
+	}
 	return { userId, email, choice: chooseActiveOrg(orgs, preferred) };
 }
 
@@ -94,6 +102,13 @@ export async function orgContextFromCookies(): Promise<OrgContext | null> {
 export async function activeWorkspaceOrg(ctx: OrgContext | null) {
 	if (!ctx || ctx.choice.kind !== "ok") return null;
 	const { active } = ctx.choice;
+	if (ctx.choice.viewAs) return active; // alleen lezen: nooit een workspace-rij aanmaken
 	await ensureWorkspace({ organization_id: active.organization_id, name: active.name, slug: active.slug, created_by: ctx.userId });
 	return active;
+}
+
+/** Schrijfpad: weigert de alleen-lezen staff-weergave (null) en maakt anders de workspace aan. */
+export async function writableWorkspaceOrg(ctx: OrgContext | null) {
+	if (!ctx || ctx.choice.kind !== "ok" || ctx.choice.viewAs) return null;
+	return activeWorkspaceOrg(ctx);
 }

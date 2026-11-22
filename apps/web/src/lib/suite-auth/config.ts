@@ -34,3 +34,7 @@ export function isPublicPath(pathname: string): boolean {
 	if (PUBLIC_EXACT.has(pathname)) return true;
 	return /^\/(fonts|icons|logos|flags|effects|open-graph)\/[^/]/.test(pathname);
 }
+
+/** Machine-paden die de proxy overslaan (key/OAuth in de route; /api/agent/* ook sessie). */
+export const isAgentApiPath = (p: string) =>
+	p === "/api/mcp" || p.startsWith("/.well-known/oauth-protected-resource") || p.startsWith("/api/agent/") || (p.startsWith("/api/v1/") && !p.startsWith("/api/v1/keys"));

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chooseActiveOrg, hasRight, type SuiteUserOrg } from "./org";
+import { chooseActiveOrg, hasRight, isViewAs, viewAsBanner, viewAsCandidate, viewAsChoice, viewAsPathVerdict, type SuiteUserOrg } from "./org";
 
 const o = (id: string, type: string, rights: SuiteUserOrg["rights"] = []): SuiteUserOrg => ({
 	organization_id: id, name: id, slug: id, type, role: "owner", rights,
@@ -50,5 +50,36 @@ describe("chooseActiveOrg", () => {
 	test("geen lid van iets", () => {
 		const r = chooseActiveOrg([], null, now);
 		expect(r.kind === "no-access" && r.org).toBe(null);
+	});
+});
+
+describe("bekijk als klant (pure regels)", () => {
+	const mine = [o(A, "dgdh")];
+	test("kandidaat alleen bij uuid die geen eigen lidmaatschap is", () => {
+		expect(viewAsCandidate(mine, B)).toBe(B);
+		expect(viewAsCandidate(mine, B.toUpperCase())).toBe(B);
+		expect(viewAsCandidate(mine, A)).toBeNull(); // lid: gewoon pad
+		expect(viewAsCandidate(mine, undefined)).toBeNull();
+		expect(viewAsCandidate(mine, "niet-een-uuid")).toBeNull();
+	});
+	test("keuze: alleen-lezen viewer, geen opties, banner; zonder recht no-access", () => {
+		const ok = viewAsChoice({ organization_id: B, name: "Klant BV", slug: "klant", type: "client", entitled: true });
+		expect(ok.kind).toBe("ok");
+		expect(isViewAs(ok)).toBe(true);
+		if (ok.kind === "ok") { expect(ok.active.role).toBe("viewer"); expect(ok.options).toHaveLength(1); }
+		const no = viewAsChoice({ organization_id: B, name: "Klant BV", slug: "klant", type: "client", entitled: false });
+		expect(no.kind).toBe("no-access");
+		expect(isViewAs(no)).toBe(false);
+		expect(viewAsBanner("Klant BV")).toBe("Je bekijkt Klant BV als DGDH (alleen lezen)");
+	});
+	test("padregel: alleen GET/HEAD, engine en export dicht, editor en agent terug", () => {
+		for (const m of ["POST", "PUT", "PATCH", "DELETE", "post"]) expect(viewAsPathVerdict(m, "/projects")).toBe("deny");
+		expect(viewAsPathVerdict("GET", "/projects")).toBe("allow");
+		expect(viewAsPathVerdict("HEAD", "/projects")).toBe("allow");
+		expect(viewAsPathVerdict("GET", "/api/v1/keys")).toBe("allow");
+		expect(viewAsPathVerdict("GET", "/api/engine/media/x.mp4")).toBe("deny");
+		expect(viewAsPathVerdict("GET", "/api/export")).toBe("deny");
+		expect(viewAsPathVerdict("GET", "/editor/abc")).toBe("to-projects");
+		expect(viewAsPathVerdict("GET", "/agent")).toBe("to-projects");
 	});
 });

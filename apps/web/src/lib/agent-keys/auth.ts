@@ -67,7 +67,7 @@ export function originOf(request: Request): string {
 
 /** Bearer key (scope `editor`) OR Suite browser session. Used by /api/agent/*; fails closed. */
 export async function authenticateAgentAccess(request: Request, scope: Scope): Promise<
-	| { ok: true; org: string; via: "key" | "session" }
+	| { ok: true; org: string; via: "key" | "session" | "viewas" }
 	| { ok: false; response: Response }
 > {
 	if (request.headers.get("authorization")) {
@@ -82,6 +82,12 @@ export async function authenticateAgentAccess(request: Request, scope: Scope): P
 	if (!ctx) return deny(401, "missing or invalid API key or session");
 	const org = await activeWorkspaceOrg(ctx).catch(() => null);
 	if (!org) return deny(403, "no access to CUT for this company");
+	if (ctx.choice.kind === "ok" && ctx.choice.viewAs) {
+		// Bekijk als klant: alleen lezen (GET/HEAD), en nooit de ownerless legacy-projecten (via "viewas", zie canAccess).
+		const m = request.method.toUpperCase();
+		if (m !== "GET" && m !== "HEAD") return deny(403, "read-only: viewing this company as DGDH staff");
+		return { ok: true, org: org.organization_id, via: "viewas" };
+	}
 	return { ok: true, org: org.organization_id, via: "session" };
 }
 

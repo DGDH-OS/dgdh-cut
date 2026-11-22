@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { devAuthEnabled } from "@/lib/suite-auth/config";
-import { activeWorkspaceOrg, orgContextFromRequest } from "@/lib/suite-auth/context";
+import { activeWorkspaceOrg, orgContextFromRequest, writableWorkspaceOrg } from "@/lib/suite-auth/context";
 import { ALL_SCOPES, generateKey } from "@/lib/agent-keys/keys";
 import { getStore } from "@/lib/agent-keys/store";
 
@@ -9,10 +9,11 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // Key management is for signed-in Suite users (browser session), NOT for API keys.
-async function owner(request: NextRequest): Promise<string | null> {
+// Bekijk als klant: lezen mag (alleen namen/prefixen, nooit het geheim), maken en intrekken niet.
+async function owner(request: NextRequest, opts: { write?: boolean } = {}): Promise<string | null> {
 	if (devAuthEnabled()) return "dev-user";
 	const ctx = await orgContextFromRequest(request).catch(() => null);
-	const org = await activeWorkspaceOrg(ctx).catch(() => null);
+	const org = await (opts.write ? writableWorkspaceOrg(ctx) : activeWorkspaceOrg(ctx)).catch(() => null);
 	return org?.organization_id ?? null; // tenant = Suite-organisatie (niet meer de gebruiker)
 }
 const unauth = () => Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
@@ -27,7 +28,7 @@ const Create = z.object({
 });
 
 export async function POST(request: NextRequest) {
-	const org = await owner(request);
+	const org = await owner(request, { write: true });
 	if (!org) return unauth();
 	const p = Create.safeParse(await request.json().catch(() => ({})));
 	if (!p.success) return Response.json({ ok: false, error: "invalid body", issues: p.error.issues }, { status: 400 });
@@ -44,7 +45,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-	const org = await owner(request);
+	const org = await owner(request, { write: true });
 	if (!org) return unauth();
 	const id = request.nextUrl.searchParams.get("id") ?? "";
 	return Response.json({ ok: await getStore().revoke(org, id) });

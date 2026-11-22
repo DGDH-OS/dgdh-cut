@@ -2,15 +2,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import {
 	appUrl,
 	devAuthEnabled,
+	isAgentApiPath,
 	isPublicPath,
 	suiteLoginUrl,
 } from "@/lib/suite-auth/config";
 import { getSuiteSession } from "@/lib/suite-auth/session";
 import { activeWorkspaceOrg, contextFor } from "@/lib/suite-auth/context";
-import { SUITE_ORG_COOKIE } from "@/lib/suite-auth/org";
-
-const isAgentApiPath = (p: string) =>
-	p === "/api/mcp" || p.startsWith("/.well-known/oauth-protected-resource") || p.startsWith("/api/agent/") || (p.startsWith("/api/v1/") && !p.startsWith("/api/v1/keys"));
+import { SUITE_ORG_COOKIE, viewAsPathVerdict } from "@/lib/suite-auth/org";
 
 // Suite-login gate for DGDH CUT. Protects every route except statics + /api/health,
 // including /api/engine and /api/export (401 JSON instead of redirect for /api/*).
@@ -55,6 +53,16 @@ export async function proxy(request: NextRequest) {
 	if (ctx.choice.kind !== "ok") {
 		if (pathname.startsWith("/api/")) return Response.json({ error: "geen toegang tot CUT voor dit bedrijf" }, { status: 403 });
 		return NextResponse.redirect(`${appUrl()}/geen-toegang`);
+	}
+	// Bekijk als klant (alleen lezen): server-side afgedwongen, ongeacht wat de UI toont.
+	if (ctx.choice.viewAs) {
+		const v = viewAsPathVerdict(request.method, pathname);
+		if (v === "deny") return Response.json({ error: "alleen lezen: je bekijkt dit bedrijf als DGDH" }, { status: 403 });
+		if (v === "to-projects") {
+			const redirect = NextResponse.redirect(`${appUrl()}/projects`);
+			redirect.headers.set("Cache-Control", "private, no-store");
+			return redirect;
+		}
 	}
 	// Geen landing als poort: ingelogd met recht = direct het projectenoverzicht.
 	if (pathname === "/") {
